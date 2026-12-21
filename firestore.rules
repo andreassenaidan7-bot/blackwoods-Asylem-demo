@@ -1,0 +1,178 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Global Safety Net
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isVerifiedOwner(userId) {
+      return isSignedIn()
+        && request.auth.uid == userId
+        && request.auth.token.email_verified == true;
+    }
+
+    function isValidOwnedItemsList(items) {
+      return items is list
+        && items.size() >= 1
+        && items.size() <= 32
+        && items[0] is string
+        && items[0].size() <= 48;
+    }
+
+    function isValidUserProfile(data, userId) {
+      return data.keys().hasAll([
+          'uid', 'displayName', 'credits', 'isPremium',
+          'equippedFlashlight', 'equippedOutfit', 'ownedItems',
+          'matchesPlayed', 'escapes', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'uid', 'displayName', 'credits', 'isPremium',
+          'equippedFlashlight', 'equippedOutfit', 'ownedItems',
+          'matchesPlayed', 'escapes', 'createdAt', 'updatedAt',
+          'premiumPurchasedAt'
+        ])
+        && data.uid == userId
+        && isValidId(data.uid)
+        && data.displayName is string
+        && data.displayName.size() >= 1
+        && data.displayName.size() <= 32
+        && data.credits is int
+        && data.credits >= 0
+        && data.credits <= 1000000
+        && data.isPremium is bool
+        && data.equippedFlashlight is string
+        && data.equippedFlashlight.size() >= 1
+        && data.equippedFlashlight.size() <= 48
+        && data.equippedOutfit is string
+        && data.equippedOutfit.size() >= 1
+        && data.equippedOutfit.size() <= 48
+        && isValidOwnedItemsList(data.ownedItems)
+        && data.matchesPlayed is int
+        && data.matchesPlayed >= 0
+        && data.escapes is int
+        && data.escapes >= 0
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp
+        && (!('premiumPurchasedAt' in data) || data.premiumPurchasedAt is timestamp);
+    }
+
+    function isValidTransaction(data, userId) {
+      return data.keys().hasAll([
+          'uid', 'type', 'itemId', 'amount', 'currency', 'amountUsd', 'createdAt'
+        ])
+        && data.keys().hasOnly([
+          'uid', 'type', 'itemId', 'amount', 'currency', 'amountUsd', 'createdAt'
+        ])
+        && data.uid == userId
+        && isValidId(data.uid)
+        && data.type in ['reward', 'shop_purchase', 'premium_upgrade']
+        && data.itemId is string
+        && data.itemId.size() >= 1
+        && data.itemId.size() <= 64
+        && data.amount is int
+        && data.amount >= -100000
+        && data.amount <= 100000
+        && data.currency in ['CR', 'USD']
+        && (data.amountUsd is int || data.amountUsd is float)
+        && data.amountUsd >= 0
+        && data.amountUsd <= 100
+        && data.createdAt == request.time;
+    }
+
+    match /users/{userId} {
+      allow get: if isValidId(userId) && isVerifiedOwner(userId);
+      allow list: if false;
+
+      allow create: if isValidId(userId)
+        && isVerifiedOwner(userId)
+        && isValidUserProfile(incoming(), userId)
+        && incoming().isPremium == false
+        && incoming().credits >= 0
+        && incoming().credits <= 500
+        && incoming().matchesPlayed == 0
+        && incoming().escapes == 0
+        && !('premiumPurchasedAt' in incoming())
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+
+      allow update: if isValidId(userId)
+        && isVerifiedOwner(userId)
+        && isValidUserProfile(incoming(), userId)
+        && incoming().uid == existing().uid
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          // Action 1: Equip gear or update callsign
+          (
+            incoming().diff(existing()).affectedKeys().hasOnly([
+              'displayName', 'equippedFlashlight', 'equippedOutfit', 'updatedAt'
+            ])
+          ) ||
+          // Action 2: Record match outcome & earned Dread Credits (bounded per match)
+          (
+            incoming().diff(existing()).affectedKeys().hasOnly([
+              'credits', 'matchesPlayed', 'escapes', 'updatedAt'
+            ])
+            && incoming().credits >= existing().credits
+            && incoming().credits <= existing().credits + 1200
+            && incoming().matchesPlayed >= existing().matchesPlayed
+            && incoming().matchesPlayed <= existing().matchesPlayed + 1
+            && incoming().escapes >= existing().escapes
+            && incoming().escapes <= existing().escapes + 1
+          ) ||
+          // Action 3: Shop purchase (deduct credits, append item, optional auto-equip)
+          (
+            incoming().diff(existing()).affectedKeys().hasOnly([
+              'credits', 'ownedItems', 'equippedFlashlight', 'equippedOutfit', 'updatedAt'
+            ])
+            && incoming().credits <= existing().credits
+            && incoming().ownedItems.size() >= existing().ownedItems.size()
+          ) ||
+          // Action 4: $3.99 USD Warden's Pass Premium Upgrade
+          (
+            incoming().diff(existing()).affectedKeys().hasOnly([
+              'isPremium', 'premiumPurchasedAt', 'credits', 'ownedItems',
+              'equippedFlashlight', 'equippedOutfit', 'updatedAt'
+            ])
+            && existing().isPremium == false
+            && incoming().isPremium == true
+            && incoming().premiumPurchasedAt == request.time
+            && incoming().credits == existing().credits + 1000
+            && incoming().ownedItems.size() >= existing().ownedItems.size()
+          )
+        );
+
+      allow delete: if false;
+
+      match /transactions/{txId} {
+        allow get: if isValidId(userId) && isValidId(txId) && isVerifiedOwner(userId);
+        allow list: if isValidId(userId) && isVerifiedOwner(userId);
+
+        allow create: if isValidId(userId)
+          && isValidId(txId)
+          && isVerifiedOwner(userId)
+          && isValidTransaction(incoming(), userId)
+          && exists(/databases/$(database)/documents/users/$(userId));
+
+        allow update, delete: if false;
+      }
+    }
+  }
+}

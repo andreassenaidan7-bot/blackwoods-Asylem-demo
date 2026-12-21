@@ -1,0 +1,133 @@
+{
+  "entities": {
+    "UserProfile": {
+      "title": "UserProfile",
+      "description": "Authenticated survivor profile storing Dread Credits, owned shop items, equipped loadout, match stats, and $3.99 USD Warden's Pass status.",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "maxLength": 128,
+          "description": "Firebase Auth UID of the player."
+        },
+        "displayName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 32,
+          "description": "Public survivor callsign shown in multiplayer lobbies and voice chat."
+        },
+        "credits": {
+          "type": "integer",
+          "description": "In-game Dread Credits currency balance."
+        },
+        "isPremium": {
+          "type": "boolean",
+          "description": "Whether the player owns the $3.99 USD Warden's Pass premium upgrade."
+        },
+        "equippedFlashlight": {
+          "type": "string",
+          "maxLength": 48,
+          "description": "ID of the currently equipped flashlight model."
+        },
+        "equippedOutfit": {
+          "type": "string",
+          "maxLength": 48,
+          "description": "ID of the currently equipped survivor suit."
+        },
+        "ownedItems": {
+          "type": "array",
+          "description": "Bounded list of owned shop item IDs (max 32)."
+        },
+        "matchesPlayed": {
+          "type": "integer",
+          "description": "Total matches started."
+        },
+        "escapes": {
+          "type": "integer",
+          "description": "Total successful asylum escapes."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp of profile creation."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp of last profile update."
+        },
+        "premiumPurchasedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when the $3.99 USD premium upgrade was activated."
+        }
+      },
+      "required": [
+        "uid",
+        "displayName",
+        "credits",
+        "isPremium",
+        "equippedFlashlight",
+        "equippedOutfit",
+        "ownedItems",
+        "matchesPlayed",
+        "escapes",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "Transaction": {
+      "title": "Transaction",
+      "description": "Immutable economy and premium purchase ledger record for a survivor.",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "maxLength": 128,
+          "description": "Owner Firebase Auth UID."
+        },
+        "type": {
+          "type": "string",
+          "enum": ["reward", "shop_purchase", "premium_upgrade"],
+          "description": "Ledger entry category."
+        },
+        "itemId": {
+          "type": "string",
+          "maxLength": 64,
+          "description": "Associated shop item ID, reward source, or premium pass ID."
+        },
+        "amount": {
+          "type": "integer",
+          "description": "Dread Credits delta for this transaction."
+        },
+        "currency": {
+          "type": "string",
+          "enum": ["CR", "USD"],
+          "description": "Transaction currency."
+        },
+        "amountUsd": {
+          "type": "number",
+          "description": "USD value when currency is USD (e.g., 3.99)."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp of transaction."
+        }
+      },
+      "required": ["uid", "type", "itemId", "amount", "currency", "amountUsd", "createdAt"]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": {
+      "schema": { "$ref": "#/entities/UserProfile" },
+      "description": "Owner-isolated survivor profile, wallet, loadout, and premium membership status."
+    },
+    "/users/{userId}/transactions/{txId}": {
+      "schema": { "$ref": "#/entities/Transaction" },
+      "description": "Owner-isolated immutable purchase and match reward history."
+    }
+  }
+}

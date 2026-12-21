@@ -1,0 +1,10 @@
+{
+  "name": "Remix Blackwood Asylum",
+  "description": "3D co-op survival horror experience with realistic dynamic lighting, jump scares, proximity voice chat, in-game shop, and Warden\u0027s Pass premium membership.",
+  "requestFramePermissions": [
+    "microphone"
+  ],
+  "majorCapabilities": [
+    "MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"
+  ]
+}
